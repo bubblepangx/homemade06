@@ -1,0 +1,15 @@
+{
+  "name": "어린이 체스 교실",
+  "short_name": "체스교실",
+  "icons": [
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#F5EDD8",
+  "theme_color": "#F5EDD8"
+}

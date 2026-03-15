@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="체스교실">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#F5EDD8">
+<meta name="description" content="어린이 체스 교실 - 체스의 세계로 모험을 떠나요!">
+<title>어린이 체스 교실</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body,#root{width:100%;min-height:100vh}
+</style>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState } = React;
+
+/* ═══ AUDIO ═══ */
+const SFX = (() => {
+  let c = null;
+  const g = () => {
+    if (!c) c = new (window.AudioContext || window.webkitAudioContext)();
+    return c;
+  };
+  const t = (f, d, tp, v) => {
+    try {
+      const x = g();
+      const o = x.createOscillator();
+      const gn = x.createGain();
+      o.type = tp || "sine";
+      o.frequency.value = f;
+      gn.gain.setValueAtTime(v || 0.22, x.currentTime);
+      gn.gain.exponentialRampToValueAtTime(0.001, x.currentTime + d);
+      o.connect(gn);
+      gn.connect(x.destination);
+      o.start();
+      o.stop(x.currentTime + d);
+    } catch (e) {}
+  };
+  return {
+    move: () => { t(600, 0.08); setTimeout(() => t(800, 0.06, "sine", 0.12), 50); },
+    capture: () => { t(300, 0.15, "square", 0.18); t(200, 0.2, "sawtooth", 0.08); },
+    check: () => { t(880, 0.1, "square", 0.22); setTimeout(() => t(660, 0.15, "square", 0.18), 120); },
+    click: () => t(1000, 0.03, "sine", 0.1),
+    hint: () => { t(523, 0.1); setTimeout(() => t(659, 0.1), 100); setTimeout(() => t(784, 0.15), 200); },
+    victory: () => {
+      const notes = [523, 587, 659, 698, 784, 880, 988, 1047];
+      notes.forEach((n, i) => setTimeout(() => t(n, 0.3, "sine", 0.22), i * 140));
+      setTimeout(() => { t(1047, 0.5); t(784, 0.5, "sine", 0.15); }, 1120);
+    },
+    defeat: () => { [400, 350, 300, 200].forEach((n, i) => setTimeout(() => t(n, 0.4), i * 200)); },
+    start: () => { t(440, 0.15); setTimeout(() => t(554, 0.15), 150); setTimeout(() => t(659, 0.25), 300); },
+  };
+})();
+
+/* ═══ DATA ═══ */
+const PI = {
+  K: { en: "King", ko: "킹", val: 0, sym: "\u2654", bs: "\u265A" },
+  Q: { en: "Queen", ko: "퀸", val: 9, sym: "\u2655", bs: "\u265B" },
+  R: { en: "Rook", ko: "룩", val: 5, sym: "\u2656", bs: "\u265C" },
+  B: { en: "Bishop", ko: "비숍", val: 3, sym: "\u2657", bs: "\u265D" },
+  N: { en: "Knight", ko: "나이트", val: 3, sym: "\u2658", bs: "\u265E" },
+  P: { en: "Pawn", ko: "폰", val: 1, sym: "\u2659", bs: "\u265F" },
+};
+const COL = ["a", "b", "c", "d", "e", "f", "g", "h"];
+const FNT = "'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif";
+
+/* ═══ 3D PIECE ═══ */
+function Piece3D({ type, color, size }) {
+  const sz = size || 44;
+  const w = color === "w";
+  const b1 = w ? "#F5EDD8" : "#4A3C2E";
+  const h1 = w ? "#FFFDF2" : "#6B5C4A";
+  const o1 = w ? "#A09070" : "#1A1208";
+  const gd = w ? "#C8A840" : "#FFD700";
+  const sc = sz / 56;
+
+  function makeKing() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="15" ry="5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-14" y="10" width="28" height="14" rx="5" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <rect x="-12" y="-2" width="24" height="16" rx="3" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <rect x="-3" y="-20" width="6" height="16" rx="2" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <rect x="-8" y="-15" width="16" height="5" rx="2" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <rect x="-12" y="11" width="12" height="12" rx="4" fill={h1} opacity="0.35" />
+        <circle cx="0" cy="-6" r="2.8" fill={gd} />
+        <circle cx="0" cy="-20" r="2.2" fill={gd} />
+      </g>
+    );
+  }
+
+  function makeQueen() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="15" ry="5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-14" y="10" width="28" height="14" rx="5" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <path d="M-12 10 L-14 -5 L-7 3 L0 -12 L7 3 L14 -5 L12 10Z" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <circle cx="-14" cy="-6" r="3.2" fill={gd} stroke={o1} strokeWidth="0.5" />
+        <circle cx="0" cy="-13" r="3.2" fill={gd} stroke={o1} strokeWidth="0.5" />
+        <circle cx="14" cy="-6" r="3.2" fill={gd} stroke={o1} strokeWidth="0.5" />
+        <path d="M-10 4 Q0 -3 10 4" fill="none" stroke={gd} strokeWidth="1.8" opacity="0.7" />
+        <rect x="-13" y="11" width="12" height="12" rx="4" fill={h1} opacity="0.3" />
+      </g>
+    );
+  }
+
+  function makeRook() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="14" ry="5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-14" y="10" width="28" height="14" rx="3" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <rect x="-12" y="-2" width="24" height="15" rx="2" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <rect x="-14" y="-12" width="7" height="12" rx="1" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <rect x="-3.5" y="-12" width="7" height="12" rx="1" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <rect x="7" y="-12" width="7" height="12" rx="1" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <rect x="-14" y="-14" width="28" height="4.5" rx="1.5" fill={b1} stroke={o1} strokeWidth="1" />
+        <rect x="-13" y="11" width="12" height="12" rx="3" fill={h1} opacity="0.3" />
+      </g>
+    );
+  }
+
+  function makeBishop() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="13" ry="5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-13" y="10" width="26" height="14" rx="5" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <ellipse cx="0" cy="1" rx="9" ry="13" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <ellipse cx="-2" cy="-3" rx="5" ry="8" fill={h1} opacity="0.18" />
+        <circle cx="0" cy="-14" r="4" fill={b1} stroke={o1} strokeWidth="1.1" />
+        <circle cx="0" cy="-14" r="1.8" fill={gd} />
+        <path d="M-3.5 0 L3.5 7" stroke={o1} strokeWidth="2" strokeLinecap="round" />
+        <rect x="-12" y="11" width="11" height="12" rx="4" fill={h1} opacity="0.3" />
+      </g>
+    );
+  }
+
+  function makeKnight() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="13" ry="5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-13" y="10" width="26" height="14" rx="5" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <path d="M-6 10 L-9 0 L-12 -6 L-9 -12 L-4 -17 L3 -19 L8 -16 L12 -11 L10 -4 L9 2 L7 8 L5 10Z" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <path d="M-6 10 L-8 2 L-10 -4 L-7 -10 L-1 -15" fill={h1} opacity="0.2" />
+        <circle cx="-1" cy="-10" r="2.3" fill={o1} />
+        <circle cx="-1" cy="-10" r="0.9" fill={w ? "#fff" : "#999"} />
+        <path d="M-11 -4 L-8 -1" stroke={o1} strokeWidth="2.5" strokeLinecap="round" />
+        <rect x="-12" y="11" width="11" height="12" rx="4" fill={h1} opacity="0.3" />
+      </g>
+    );
+  }
+
+  function makePawn() {
+    return (
+      <g>
+        <ellipse cx="0" cy="22" rx="11" ry="4.5" fill="rgba(0,0,0,0.18)" />
+        <rect x="-11" y="10" width="22" height="14" rx="5" fill={b1} stroke={o1} strokeWidth="1.3" />
+        <rect x="-6" y="1" width="12" height="13" rx="3.5" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <circle cx="0" cy="-5" r="8" fill={b1} stroke={o1} strokeWidth="1.2" />
+        <circle cx="-2.5" cy="-7" r="3.5" fill={h1} opacity="0.25" />
+        <rect x="-10" y="11" width="10" height="12" rx="4" fill={h1} opacity="0.3" />
+      </g>
+    );
+  }
+
+  var inner = null;
+  if (type === "K") inner = makeKing();
+  else if (type === "Q") inner = makeQueen();
+  else if (type === "R") inner = makeRook();
+  else if (type === "B") inner = makeBishop();
+  else if (type === "N") inner = makeKnight();
+  else inner = makePawn();
+
+  return (
+    <svg width={sz} height={sz} viewBox={"0 0 " + sz + " " + sz}>
+      <g transform={"translate(" + sz / 2 + "," + sz / 2 + ") scale(" + sc + ")"}>{inner}</g>
+    </svg>
+  );
+}
+
+/* ═══ BOY CHARACTER ═══ */
+function BoyChar({ mood, size }) {
+  var s = size || 48;
+  var m = mood || "neutral";
+  var mouthEl = null;
+  if (m === "happy") {
+    mouthEl = <path d="M24 32 Q30 38 36 32" fill="#E65100" opacity="0.7" stroke="#BF360C" strokeWidth="0.5" />;
+  } else if (m === "sad") {
+    mouthEl = <path d="M25 35 Q30 31 35 35" fill="none" stroke="#BF360C" strokeWidth="1.5" strokeLinecap="round" />;
+  } else if (m === "thinking") {
+    mouthEl = <ellipse cx="32" cy="33" rx="2.5" ry="2" fill="#E65100" opacity="0.6" />;
+  } else {
+    mouthEl = <path d="M25 33 Q30 36 35 33" fill="none" stroke="#BF360C" strokeWidth="1.5" strokeLinecap="round" />;
+  }
+
+  return (
+    <svg width={s} height={s} viewBox="0 0 60 60">
+      <ellipse cx="30" cy="18" rx="18" ry="16" fill="#5D4037" />
+      <path d="M12 20 Q14 8 30 5 Q46 8 48 20" fill="#5D4037" />
+      <path d="M16 12 Q22 6 30 5 Q38 6 44 12 Q40 8 30 7 Q20 8 16 12Z" fill="#795548" />
+      <ellipse cx="30" cy="26" rx="15" ry="16" fill="#FFCC80" />
+      <ellipse cx="30" cy="28" rx="13.5" ry="14" fill="#FFD699" />
+      <ellipse cx="24" cy="24" rx="2.8" ry="3" fill="white" />
+      <ellipse cx="36" cy="24" rx="2.8" ry="3" fill="white" />
+      <circle cx="24" cy="24" r="1.8" fill="#3E2723" />
+      <circle cx="36" cy="24" r="1.8" fill="#3E2723" />
+      <circle cx="23.5" cy="23.2" r="0.6" fill="white" />
+      <circle cx="35.5" cy="23.2" r="0.6" fill="white" />
+      <line x1="21" y1="19.5" x2="27" y2="19" stroke="#5D4037" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="33" y1="19" x2="39" y2="19.5" stroke="#5D4037" strokeWidth="1.5" strokeLinecap="round" />
+      <ellipse cx="19" cy="29" rx="3" ry="1.8" fill="#FFAB91" opacity="0.4" />
+      <ellipse cx="41" cy="29" rx="3" ry="1.8" fill="#FFAB91" opacity="0.4" />
+      {mouthEl}
+      <ellipse cx="14" cy="26" rx="3.5" ry="4.5" fill="#FFCC80" />
+      <ellipse cx="46" cy="26" rx="3.5" ry="4.5" fill="#FFCC80" />
+      <rect x="18" y="42" width="24" height="16" rx="8" fill="#42A5F5" />
+      <rect x="26" y="42" width="8" height="4" rx="2" fill="#1E88E5" />
+      {m === "thinking" && (
+        <g>
+          <circle cx="48" cy="10" r="2" fill="#90A4AE" opacity="0.6">
+            <animate attributeName="opacity" values="0.3;0.8;0.3" dur="1.5s" repeatCount="indefinite" />
+          </circle>
+          <circle cx="52" cy="6" r="1.3" fill="#90A4AE" opacity="0.5">
+            <animate attributeName="opacity" values="0.2;0.7;0.2" dur="1.5s" repeatCount="indefinite" begin="0.3s" />
+          </circle>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/* ═══ ROBOT ═══ */
+function RobotChar({ mood, size }) {
+  var s = size || 48;
+  var m = mood || "neutral";
+  var eyeColor = m === "happy" ? "#4CAF50" : m === "sad" ? "#EF5350" : "#42A5F5";
+  var mouthEl = null;
+  if (m === "happy") {
+    mouthEl = <path d="M25 22 Q30 27 35 22" fill="none" stroke="#546E7A" strokeWidth="2" strokeLinecap="round" />;
+  } else if (m === "sad") {
+    mouthEl = <path d="M25 25 Q30 21 35 25" fill="none" stroke="#546E7A" strokeWidth="2" strokeLinecap="round" />;
+  } else {
+    mouthEl = <rect x="25" y="22" width="10" height="2" rx="1" fill="#546E7A" />;
+  }
+  return (
+    <svg width={s} height={s} viewBox="0 0 60 60">
+      <rect x="15" y="20" width="30" height="28" rx="6" fill="#78909C" stroke="#546E7A" strokeWidth="2" />
+      <rect x="20" y="10" width="20" height="14" rx="4" fill="#90A4AE" stroke="#546E7A" strokeWidth="2" />
+      <rect x="28" y="4" width="4" height="8" rx="2" fill="#FFD54F" />
+      <circle cx="25" cy="16" r="2.5" fill={eyeColor}>
+        {m === "thinking" && <animate attributeName="opacity" values="1;0.3;1" dur="1.5s" repeatCount="indefinite" />}
+      </circle>
+      <circle cx="35" cy="16" r="2.5" fill={eyeColor}>
+        {m === "thinking" && <animate attributeName="opacity" values="1;0.3;1" dur="1.5s" repeatCount="indefinite" begin="0.3s" />}
+      </circle>
+      {mouthEl}
+      <rect x="8" y="26" width="8" height="6" rx="3" fill="#78909C" stroke="#546E7A" strokeWidth="1.5" />
+      <rect x="44" y="26" width="8" height="6" rx="3" fill="#78909C" stroke="#546E7A" strokeWidth="1.5" />
+      <rect x="20" y="48" width="8" height="8" rx="2" fill="#78909C" />
+      <rect x="32" y="48" width="8" height="8" rx="2" fill="#78909C" />
+    </svg>
+  );
+}
+
+/* ═══ MINI BOARD ═══ */
+function MiniBoard({ pieces, highlights, arrows, size, label }) {
+  var bPieces = pieces || [];
+  var bHL = highlights || [];
+  var bArrows = arrows || [];
+  var bSize = size || 260;
+  var cs = bSize / 8;
+  var pad = 22;
+  var total = bSize + pad * 2;
+
+  var squares = [];
+  for (var i = 0; i < 64; i++) {
+    var r = Math.floor(i / 8);
+    var c = i % 8;
+    var lt = (r + c) % 2 === 0;
+    var hl = null;
+    for (var j = 0; j < bHL.length; j++) {
+      if (bHL[j][0] === r && bHL[j][1] === c) { hl = bHL[j]; break; }
+    }
+    var fill = lt ? "#F0D9B5" : "#B58863";
+    if (hl) fill = hl[2] || "#7FC97F90";
+    squares.push(
+      <rect key={"sq" + i} x={pad + c * cs} y={pad + r * cs} width={cs} height={cs}
+        fill={fill} stroke={lt ? "#E6CCA0" : "#A67B52"} strokeWidth="0.4" />
+    );
+  }
+
+  var rankLabels = [];
+  for (var ri = 0; ri < 8; ri++) {
+    rankLabels.push(
+      <text key={"rl" + ri} x={pad / 2} y={pad + ri * cs + cs / 2 + 1} textAnchor="middle"
+        dominantBaseline="middle" fontSize={10} fontWeight="700" fill="#7D6548" fontFamily={FNT}>
+        {8 - ri}
+      </text>
+    );
+    rankLabels.push(
+      <text key={"rr" + ri} x={total - pad / 2} y={pad + ri * cs + cs / 2 + 1} textAnchor="middle"
+        dominantBaseline="middle" fontSize={10} fontWeight="700" fill="#7D6548" fontFamily={FNT}>
+        {8 - ri}
+      </text>
+    );
+  }
+
+  var fileLabels = [];
+  for (var fi = 0; fi < 8; fi++) {
+    fileLabels.push(
+      <text key={"ft" + fi} x={pad + fi * cs + cs / 2} y={pad / 2 + 2} textAnchor="middle"
+        dominantBaseline="middle" fontSize={10} fontWeight="700" fill="#7D6548" fontFamily={FNT}>
+        {COL[fi]}
+      </text>
+    );
+    fileLabels.push(
+      <text key={"fb" + fi} x={pad + fi * cs + cs / 2} y={total - pad / 2 + 2} textAnchor="middle"
+        dominantBaseline="middle" fontSize={10} fontWeight="700" fill="#7D6548" fontFamily={FNT}>
+        {COL[fi]}
+      </text>
+    );
+  }
+
+  var arrowEls = bArrows.map(function (a, idx) {
+    var clr = a[4] === "yellow" ? "#F5A623" : a[4] === "green" ? "#4CAF50" : "#E04040";
+    var mid = a[4] === "yellow" ? "url(#arwY)" : a[4] === "green" ? "url(#arwG)" : "url(#arwR)";
+    return (
+      <line key={"ar" + idx}
+        x1={pad + (a[1] + 0.5) * cs} y1={pad + (a[0] + 0.5) * cs}
+        x2={pad + (a[3] + 0.5) * cs} y2={pad + (a[2] + 0.5) * cs}
+        stroke={clr} strokeWidth={3.5} markerEnd={mid} strokeLinecap="round" opacity="0.85" />
+    );
+  });
+
+  var pieceEls = bPieces.map(function (p, idx) {
+    var px = pad + (p.c + 0.5) * cs;
+    var py = pad + (p.r + 0.5) * cs + cs * 0.1;
+    var isW = p.color === "w";
+    var sym = isW ? PI[p.type].sym : PI[p.type].bs;
+    return (
+      <text key={"pc" + idx} x={px} y={py} textAnchor="middle" dominantBaseline="middle"
+        fontSize={cs * 0.78} fill={isW ? "#F5EDD8" : "#3A2E20"}
+        stroke={isW ? "#8B7D60" : "#000"} strokeWidth="0.8"
+        style={{ filter: "drop-shadow(0 1.5px 2px rgba(0,0,0,0.35))" }}>
+        {sym}
+      </text>
+    );
+  });
+
+  return (
+    <div style={{ textAlign: "center", margin: "14px 0" }}>
+      <svg width={total} height={total} viewBox={"0 0 " + total + " " + total}
+        style={{ borderRadius: 10, background: "#D4B896", boxShadow: "0 3px 16px rgba(0,0,0,0.12)" }}>
+        <defs>
+          <marker id="arwR" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 1 L7 4 L0 7Z" fill="#E04040" />
+          </marker>
+          <marker id="arwY" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 1 L7 4 L0 7Z" fill="#F5A623" />
+          </marker>
+          <marker id="arwG" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 1 L7 4 L0 7Z" fill="#4CAF50" />
+          </marker>
+        </defs>
+        {squares}
+        {rankLabels}
+        {fileLabels}
+        {arrowEls}
+        {pieceEls}
+      </svg>
+      {label && (
+        <div style={{ fontSize: 12, color: "#7D6548", marginTop: 7, fontWeight: 700, fontFamily: FNT, lineHeight: 1.4, maxWidth: total }}>
+          {label}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ═══ ENGINE ═══ */
+function initBoard() {
+  var b = [];
+  for (var i = 0; i < 8; i++) {
+    b.push([null, null, null, null, null, null, null, null]);
+  }
+  var br = ["R", "N", "B", "Q", "K", "B", "N", "R"];
+  for (var c = 0; c < 8; c++) {
+    b[0][c] = { type: br[c], color: "b" };
+    b[1][c] = { type: "P", color: "b" };
+    b[6][c] = { type: "P", color: "w" };
+    b[7][c] = { type: br[c], color: "w" };
+  }
+  return b;
+}
+
+function clB(b) {
+  return b.map(function (row) {
+    return row.map(function (cell) {
+      return cell ? { type: cell.type, color: cell.color } : null;
+    });
+  });
+}
+
+function inBd(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+
+function rawM(b, r, c, ep) {
+  var pc = b[r][c];
+  if (!pc) return [];
+  var mv = [];
+  var tp = pc.type;
+  var cl = pc.color;
+  var en = cl === "w" ? "b" : "w";
+  var dir = cl === "w" ? -1 : 1;
+
+  function addSq(nr, nc) {
+    if (!inBd(nr, nc)) return false;
+    if (!b[nr][nc]) { mv.push([nr, nc]); return true; }
+    if (b[nr][nc].color === en) mv.push([nr, nc]);
+    return false;
+  }
+  function slide(dr, dc) {
+    for (var i = 1; i < 8; i++) {
+      var nr = r + dr * i, nc = c + dc * i;
+      if (!inBd(nr, nc)) break;
+      if (b[nr][nc]) { if (b[nr][nc].color === en) mv.push([nr, nc]); break; }
+      mv.push([nr, nc]);
+    }
+  }
+
+  if (tp === "P") {
+    if (inBd(r + dir, c) && !b[r + dir][c]) {
+      mv.push([r + dir, c]);
+      var sr = cl === "w" ? 6 : 1;
+      if (r === sr && !b[r + 2 * dir][c]) mv.push([r + 2 * dir, c]);
+    }
+    [c - 1, c + 1].forEach(function (nc) {
+      if (inBd(r + dir, nc)) {
+        if (b[r + dir][nc] && b[r + dir][nc].color === en) mv.push([r + dir, nc]);
+        if (ep && ep[0] === r + dir && ep[1] === nc) mv.push([r + dir, nc]);
+      }
+    });
+  }
+  if (tp === "N") {
+    [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]].forEach(function (d) { addSq(r + d[0], c + d[1]); });
+  }
+  if (tp === "B" || tp === "Q") {
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(function (d) { slide(d[0], d[1]); });
+  }
+  if (tp === "R" || tp === "Q") {
+    [[-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (d) { slide(d[0], d[1]); });
+  }
+  if (tp === "K") {
+    [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]].forEach(function (d) { addSq(r + d[0], c + d[1]); });
+  }
+  return mv;
+}
+
+function findKing(b, cl) {
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].type === "K" && b[r][c].color === cl)
+        return [r, c];
+  return null;
+}
+
+function isCheck(b, cl) {
+  var k = findKing(b, cl);
+  if (!k) return false;
+  var en = cl === "w" ? "b" : "w";
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].color === en) {
+        var mvs = rawM(b, r, c);
+        for (var i = 0; i < mvs.length; i++)
+          if (mvs[i][0] === k[0] && mvs[i][1] === k[1]) return true;
+      }
+  return false;
+}
+
+function legalMoves(b, r, c, ep) {
+  var pc = b[r][c];
+  if (!pc) return [];
+  var raw = rawM(b, r, c, ep);
+  return raw.filter(function (m) {
+    var nb = clB(b);
+    nb[m[0]][m[1]] = nb[r][c];
+    nb[r][c] = null;
+    return !isCheck(nb, pc.color);
+  });
+}
+
+function hasLegal(b, cl, ep) {
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].color === cl)
+        if (legalMoves(b, r, c, ep).length > 0) return true;
+  return false;
+}
+
+function evalBoard(b) {
+  var s = 0;
+  var v = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
+  var cb = [[0, 0, 0, 0, 0, 0, 0, 0], [0, 5, 5, 5, 5, 5, 5, 0], [0, 5, 10, 10, 10, 10, 5, 0], [0, 5, 10, 20, 20, 10, 5, 0], [0, 5, 10, 20, 20, 10, 5, 0], [0, 5, 10, 10, 10, 10, 5, 0], [0, 5, 5, 5, 5, 5, 5, 0], [0, 0, 0, 0, 0, 0, 0, 0]];
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c]) {
+        var m = b[r][c].color === "w" ? 1 : -1;
+        s += m * (v[b[r][c].type] + cb[r][c]);
+      }
+  return s;
+}
+
+function minimax(b, d, a, bt, mx, ep) {
+  if (d === 0) return evalBoard(b);
+  var cl = mx ? "w" : "b";
+  var best = mx ? -Infinity : Infinity;
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].color === cl) {
+        var mvs = legalMoves(b, r, c, ep);
+        for (var i = 0; i < mvs.length; i++) {
+          var nb = clB(b);
+          nb[mvs[i][0]][mvs[i][1]] = nb[r][c];
+          nb[r][c] = null;
+          if (nb[mvs[i][0]][mvs[i][1]].type === "P" && (mvs[i][0] === 0 || mvs[i][0] === 7))
+            nb[mvs[i][0]][mvs[i][1]] = { type: "Q", color: cl };
+          var val = minimax(nb, d - 1, a, bt, !mx, null);
+          if (mx) { best = Math.max(best, val); a = Math.max(a, val); }
+          else { best = Math.min(best, val); bt = Math.min(bt, val); }
+          if (bt <= a) return best;
+        }
+      }
+  return best;
+}
+
+function getAI(b, ep, diff) {
+  var mvs = [];
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].color === "b") {
+        var lm = legalMoves(b, r, c, ep);
+        for (var i = 0; i < lm.length; i++) mvs.push({ f: [r, c], t: lm[i] });
+      }
+  if (!mvs.length) return null;
+  var depth = Math.min(diff, 3);
+  var bs = Infinity, bm = [];
+  for (var mi = 0; mi < mvs.length; mi++) {
+    var nb = clB(b);
+    nb[mvs[mi].t[0]][mvs[mi].t[1]] = nb[mvs[mi].f[0]][mvs[mi].f[1]];
+    nb[mvs[mi].f[0]][mvs[mi].f[1]] = null;
+    if (nb[mvs[mi].t[0]][mvs[mi].t[1]].type === "P" && mvs[mi].t[0] === 7)
+      nb[mvs[mi].t[0]][mvs[mi].t[1]] = { type: "Q", color: "b" };
+    var sc = minimax(nb, depth, -Infinity, Infinity, true, null);
+    if (sc < bs) { bs = sc; bm = [mvs[mi]]; }
+    else if (sc === bs) bm.push(mvs[mi]);
+  }
+  if (diff <= 1 && Math.random() < 0.35) return mvs[Math.floor(Math.random() * mvs.length)];
+  return bm[Math.floor(Math.random() * bm.length)];
+}
+
+function getHint(b, cl, ep) {
+  var all = [];
+  for (var r = 0; r < 8; r++)
+    for (var c = 0; c < 8; c++)
+      if (b[r][c] && b[r][c].color === cl) {
+        var lm = legalMoves(b, r, c, ep);
+        for (var li = 0; li < lm.length; li++) {
+          var nr = lm[li][0], nc = lm[li][1];
+          var sc = 0, rs = "";
+          var tg = b[nr][nc];
+          if (tg) { sc += PI[tg.type].val * 10; rs = PI[tg.type].ko + "(" + PI[tg.type].en + ")을 잡을 수 있어요! "; }
+          if (nr >= 3 && nr <= 4 && nc >= 3 && nc <= 4) { sc += 3; rs += "중앙을 차지하면 더 많은 곳을 공격할 수 있어요. "; }
+          var pc = b[r][c];
+          if ((pc.type === "N" || pc.type === "B") && r === (cl === "w" ? 7 : 0)) { sc += 4; rs += "말을 빨리 발전시키면 좋아요! "; }
+          var nb = clB(b); nb[nr][nc] = nb[r][c]; nb[r][c] = null;
+          if (isCheck(nb, cl === "w" ? "b" : "w")) { sc += 5; rs += "체크! 상대 킹을 위협! "; }
+          if (!rs) rs = "좋은 위치를 잡을 수 있어요.";
+          all.push({ f: [r, c], t: [nr, nc], sc: sc, rs: rs, pc: pc.type });
+        }
+      }
+  all.sort(function (a, b) { return b.sc - a.sc; });
+  return all[0] || null;
+}
+
+/* ═══ TUTORIALS ═══ */
+var LEARN = [
+  { title: "체스의 역사와 유래", icon: "\uD83C\uDFDB\uFE0F", content: [
+    { text: "체스는 약 **1,500년** 전에 인도에서 시작되었어요!", bold: true },
+    { text: "처음 이름은 **차투랑가(Chaturanga)**로 '네 개의 군대'라는 뜻이에요." },
+    { text: "인도에서 페르시아, 아랍, 유럽으로 전해지면서 지금의 체스가 되었어요." },
+    { text: "**체크메이트**는 페르시아어 '샤흐 마트'에서 왔어요. **왕이 죽었다**는 뜻!", bold: true },
+    { text: "15세기에 퀸의 능력이 강해졌어요. 그 전에는 1칸밖에 못 움직였답니다!" },
+    { text: "오늘날 전 세계 **6억 명** 이상이 즐기는 스포츠예요." },
+  ] },
+  { title: "체스판 완전 정복", icon: "\uD83C\uDFC1", board: { pieces: [], highlights: [[4, 4, "#6BAF6B90"], [7, 0, "#5B9BD590"], [0, 7, "#F5A62390"]], arrows: [] , label: "초록=e4 / 파랑=a1 / 주황=h8 위치" }, content: [
+    { text: "체스판은 **8x8 = 64칸**! 밝은 칸과 어두운 칸이 번갈아!", bold: true },
+    { text: "오른쪽 아래 구석이 항상 **밝은 칸**이어야 해요!" },
+    { text: "**가로줄** = 랭크(1~8) / **세로줄** = 파일(a~h)", bold: true },
+    { text: "각 칸 이름 = 파일+랭크. 예: **e4**, **a1**, **h8**" },
+    { text: "**흰색이 항상 먼저** 시작해요!" },
+  ] },
+  { title: "폰 (Pawn) - 용감한 병사", icon: "P", board: { pieces: [{ type: "P", color: "w", r: 6, c: 3 }], highlights: [[5, 3, "#6BAF6B70"], [4, 3, "#6BAF6B50"], [5, 2, "#E0404070"], [5, 4, "#E0404070"]], arrows: [[6, 3, 4, 3, "yellow"], [6, 3, 5, 2, "red"], [6, 3, 5, 4, "red"]], label: "d2 폰: 노란색=전진(1~2칸) / 빨간색=공격(대각선)" }, content: [
+    { text: "영어: **Pawn** / 한글: **폰** / 가치: **1점**", bold: true },
+    { text: "**앞으로만 1칸** 이동! 절대 뒤로 못 가요." },
+    { text: "**처음 출발할 때만** 2칸 전진 가능!", bold: true },
+    { text: "공격은 **대각선 앞 1칸**만! 정면의 적은 못 잡아요." },
+    { text: "끝까지 가면 **퀸/룩/비숍/나이트**로 변신! = **프로모션**", bold: true },
+    { text: "폰 8개가 각자 미래의 퀸! 함부로 버리지 마세요." },
+  ] },
+  { title: "룩 (Rook) - 든든한 성", icon: "R", board: { pieces: [{ type: "R", color: "w", r: 4, c: 3 }], highlights: [], arrows: [[4, 3, 0, 3, "green"], [4, 3, 7, 3, "green"], [4, 3, 4, 0, "green"], [4, 3, 4, 7, "green"]], label: "d4 룩: 상하좌우 직선 무제한 (초록 화살표)" }, content: [
+    { text: "영어: **Rook** / 한글: **룩** / 가치: **5점**", bold: true },
+    { text: "**상하좌우 직선**으로 원하는 만큼!", bold: true },
+    { text: "다른 말을 **뛰어넘을 수 없어요**." },
+    { text: "적 말이 있는 칸으로 가면 **잡을 수 있어요**!" },
+    { text: "**열린 파일**(폰 없는 세로줄)에서 가장 강해요!" },
+  ] },
+  { title: "나이트 (Knight) - 점프하는 기사", icon: "N", board: { pieces: [{ type: "N", color: "w", r: 4, c: 4 }], highlights: [[2, 3, "#E0404060"], [2, 5, "#E0404060"], [3, 2, "#E0404060"], [3, 6, "#E0404060"], [5, 2, "#E0404060"], [5, 6, "#E0404060"], [6, 3, "#E0404060"], [6, 5, "#E0404060"]], arrows: [[4, 4, 2, 3, "red"], [4, 4, 2, 5, "red"], [4, 4, 3, 6, "red"], [4, 4, 5, 6, "red"], [4, 4, 6, 5, "red"], [4, 4, 6, 3, "red"], [4, 4, 5, 2, "red"], [4, 4, 3, 2, "red"]], label: "e4 나이트: L자 모양 8방향 (빨간 화살표)" }, content: [
+    { text: "영어: **Knight** / 한글: **나이트** / 가치: **3점**", bold: true },
+    { text: "**L자 모양**: 직선 2칸 + 옆 1칸!", bold: true },
+    { text: "유일하게 **다른 말을 뛰어넘을** 수 있어요!" },
+    { text: "가운데 = 최대 **8곳** / 구석 = **2곳**만!", bold: true },
+    { text: "'나이트는 가운데가 왕, 구석이 감옥'이라는 격언!" },
+  ] },
+  { title: "비숍 (Bishop) - 대각선 마법사", icon: "B", board: { pieces: [{ type: "B", color: "w", r: 4, c: 4 }], highlights: [], arrows: [[4, 4, 1, 1, "green"], [4, 4, 1, 7, "green"], [4, 4, 7, 1, "green"], [4, 4, 7, 7, "green"]], label: "e4 비숍: 대각선 4방향 무제한 (초록 화살표)" }, content: [
+    { text: "영어: **Bishop** / 한글: **비숍** / 가치: **3점**", bold: true },
+    { text: "**대각선**으로 원하는 만큼!", bold: true },
+    { text: "흰 칸 비숍 = **평생 흰 칸만** / 검은 칸 비숍 = **평생 검은 칸만**!" },
+    { text: "두 비숍이 함께하면 **모든 칸 커버** = 매우 강함!", bold: true },
+  ] },
+  { title: "퀸 (Queen) - 최강의 말", icon: "Q", board: { pieces: [{ type: "Q", color: "w", r: 4, c: 3 }], highlights: [], arrows: [[4, 3, 4, 0, "green"], [4, 3, 4, 7, "green"], [4, 3, 0, 3, "green"], [4, 3, 7, 3, "green"], [4, 3, 1, 0, "yellow"], [4, 3, 0, 7, "yellow"], [4, 3, 7, 0, "yellow"], [4, 3, 7, 6, "yellow"]], label: "d4 퀸: 직선(초록) + 대각선(노랑) = 전 방향!" }, content: [
+    { text: "영어: **Queen** / 한글: **퀸** / 가치: **9점** (최고!)", bold: true },
+    { text: "**룩 + 비숍** 합체! 직선 + 대각선 전부!", bold: true },
+    { text: "너무 일찍 내보내면 쫓겨서 **시간 낭비**!" },
+    { text: "퀸을 잃으면 거의 지는 것이나 마찬가지! 소중히!" },
+  ] },
+  { title: "킹 (King) - 가장 소중한 말", icon: "K", board: { pieces: [{ type: "K", color: "w", r: 4, c: 4 }], highlights: [[3, 3, "#6BAF6B60"], [3, 4, "#6BAF6B60"], [3, 5, "#6BAF6B60"], [4, 3, "#6BAF6B60"], [4, 5, "#6BAF6B60"], [5, 3, "#6BAF6B60"], [5, 4, "#6BAF6B60"], [5, 5, "#6BAF6B60"]], arrows: [], label: "e4 킹: 모든 방향 1칸씩만 (초록 칸)" }, content: [
+    { text: "영어: **King** / 한글: **킹** / 가치: **무한대!**", bold: true },
+    { text: "모든 방향 **1칸씩만**!", bold: true },
+    { text: "상대가 킹을 공격 = **체크** - 반드시 피해야!" },
+    { text: "피할 방법 없으면 **체크메이트** - 게임 끝!", bold: true },
+    { text: "**캐슬링**으로 킹을 안전하게! 항상 보호!" },
+  ] },
+  { title: "특수 규칙 모음", icon: "\u26A1", board: { pieces: [{ type: "K", color: "w", r: 7, c: 4 }, { type: "R", color: "w", r: 7, c: 7 }], highlights: [[7, 5, "#6BAF6B50"], [7, 6, "#6BAF6B50"]], arrows: [[7, 4, 7, 6, "yellow"], [7, 7, 7, 5, "green"]], label: "킹사이드 캐슬링: 킹 g1(노랑) 룩 f1(초록)" }, content: [
+    { text: "**캐슬링**: 킹 2칸 이동 + 룩이 킹 넘어감!", bold: true },
+    { text: "조건: 킹과 룩 둘 다 안 움직였고, 사이에 말 없고, 체크 아닐 때" },
+    { text: "**앙파상**: 상대 폰이 2칸 전진할 때 내 폰이 옆에서 잡기!", bold: true },
+    { text: "**프로모션**: 폰이 끝에 도달하면 퀸 등으로 변신!", bold: true },
+    { text: "**무승부**: 스테일메이트, 반복, 50수 규칙 등" },
+  ] },
+  { title: "체크와 체크메이트", icon: "\uD83D\uDC51", board: { pieces: [{ type: "K", color: "b", r: 0, c: 7 }, { type: "Q", color: "w", r: 1, c: 6 }, { type: "R", color: "w", r: 0, c: 0 }, { type: "K", color: "w", r: 2, c: 5 }], highlights: [[0, 7, "#E0404080"]], arrows: [[1, 6, 0, 7, "red"], [0, 0, 0, 7, "red"]], label: "체크메이트! 흑 킹이 퀸+룩에 갇혀 도망 불가!" }, content: [
+    { text: "**체크**: 상대 말이 내 킹을 공격하는 상태!", bold: true },
+    { text: "피하는 3가지: 킹 이동 / 다른 말로 막기 / 공격 말 잡기" },
+    { text: "**체크메이트**: 체크인데 피할 방법 없음 = 게임 끝!", bold: true },
+    { text: "**스테일메이트**: 체크 아닌데 움직일 수 없음 = 무승부!", bold: true },
+  ] },
+];
+
+var STRAT = [
+  { title: "오프닝 원칙 5가지", icon: "\uD83C\uDFAF", board: { pieces: [{ type: "P", color: "w", r: 4, c: 4 }, { type: "P", color: "w", r: 4, c: 3 }, { type: "N", color: "w", r: 5, c: 5 }, { type: "B", color: "w", r: 5, c: 2 }, { type: "K", color: "w", r: 7, c: 6 }, { type: "R", color: "w", r: 7, c: 5 }], highlights: [[4, 3, "#6BAF6B50"], [4, 4, "#6BAF6B50"]], arrows: [], label: "이상적 오프닝: 중앙 폰 + 말 발전 + 캐슬링!" }, content: [
+    { text: "**1. 중앙을 차지하라!** e4, d4 폰을 먼저!", bold: true },
+    { text: "**2. 나이트와 비숍을 빨리 발전!**", bold: true },
+    { text: "**3. 빨리 캐슬링!** 킹 안전 + 룩 활성화.", bold: true },
+    { text: "**4. 퀸을 너무 일찍 X** / **5. 같은 말 반복 이동 X**" },
+    { text: "처음 10수가 게임 방향을 결정해요!" },
+  ] },
+  { title: "말의 가치 비교표", icon: "\u2696\uFE0F", content: [
+    { text: "**폰=1** / **나이트=3** / **비숍=3** (비숍이 약간 높아요)", bold: true },
+    { text: "**룩=5** / **퀸=9** / **킹=무한대**", bold: true },
+    { text: "교환할 때 점수 비교! 나이트(3)로 룩(5) 잡으면 **+2점 이득**!" },
+    { text: "때론 점수 손해도 **체크메이트**를 위해 희생이 좋을 때 있어요!" },
+  ] },
+  { title: "포크 (Fork) 전술", icon: "\uD83C\uDF74", board: { pieces: [{ type: "N", color: "w", r: 4, c: 4 }, { type: "K", color: "b", r: 2, c: 3 }, { type: "Q", color: "b", r: 2, c: 5 }], highlights: [[4, 4, "#6BAF6B70"]], arrows: [[4, 4, 2, 3, "red"], [4, 4, 2, 5, "red"]], label: "나이트 포크! 킹과 퀸을 동시에 공격!" }, content: [
+    { text: "**포크**: 한 말로 **2개 이상 동시 공격**!", bold: true },
+    { text: "나이트(e4)가 킹(d6)과 퀸(f6)을 동시에!", bold: true },
+    { text: "상대는 한 말만 구할 수 있어 다른 걸 잡아요!" },
+    { text: "매 수마다 '포크 기회 있나?' 확인하세요!" },
+  ] },
+  { title: "핀 (Pin) 전술", icon: "\uD83D\uDCCC", board: { pieces: [{ type: "B", color: "w", r: 7, c: 0 }, { type: "N", color: "b", r: 5, c: 2 }, { type: "K", color: "b", r: 3, c: 4 }], highlights: [[5, 2, "#E0404060"]], arrows: [[7, 0, 3, 4, "red"]], label: "비숍(a1)이 나이트(c3)를 킹(e5)에 핀!" }, content: [
+    { text: "**핀**: 적 말 뒤에 더 중요한 말이 있어서 못 움직이게!", bold: true },
+    { text: "**절대 핀**: 킹 앞 말은 비키면 킹 체크 = 이동 불가!", bold: true },
+    { text: "비숍과 룩으로 핀을 만들 수 있어요!" },
+    { text: "핀 된 말에 추가 공격하면 잡을 수 있어요!" },
+  ] },
+  { title: "스큐어 (Skewer)", icon: "\uD83D\uDDE1\uFE0F", board: { pieces: [{ type: "R", color: "w", r: 7, c: 0 }, { type: "K", color: "b", r: 4, c: 0 }, { type: "Q", color: "b", r: 1, c: 0 }], highlights: [[4, 0, "#E0404060"]], arrows: [[7, 0, 4, 0, "red"], [4, 0, 1, 0, "yellow"]], label: "룩(a1) 킹(a4) 체크! 킹 비키면 퀸(a7) 잡기!" }, content: [
+    { text: "**스큐어**: 핀의 반대! 중요한 말 공격 후 비키면 뒤 말 잡기!", bold: true },
+    { text: "룩으로 킹 체크하면 킹이 비키고 **뒤의 퀸을 잡아요!**", bold: true },
+    { text: "상대 킹과 퀸이 같은 줄이면 스큐어 기회!" },
+  ] },
+  { title: "디스커버드 어택", icon: "\uD83D\uDCA5", content: [
+    { text: "**디스커버드 어택**: 한 말이 비키면서 뒤 말의 공격 라인 열기!", bold: true },
+    { text: "비킨 말도 공격 + 드러난 말도 공격 = **더블 어택**!" },
+    { text: "**디스커버드 체크**: 드러난 말이 킹 체크하면 매우 강력!", bold: true },
+  ] },
+  { title: "중앙 지배 전략", icon: "\uD83C\uDFAA", board: { pieces: [], highlights: [[3, 3, "#F5A62360"], [3, 4, "#F5A62360"], [4, 3, "#F5A62360"], [4, 4, "#F5A62360"]], arrows: [], label: "노란 4칸 = 체스의 핵심 중앙!" }, content: [
+    { text: "**e4, d4, e5, d5** 네 칸이 '중앙'!", bold: true },
+    { text: "중앙 지배 = 말 활동 범위 증가 + 상대 제한" },
+    { text: "**폰으로 차지 + 말을 중앙 배치**가 기본!", bold: true },
+  ] },
+  { title: "킹 안전과 캐슬링", icon: "\uD83C\uDFF0", content: [
+    { text: "킹 안전은 **가장 중요**!", bold: true },
+    { text: "**7~10수 안에 캐슬링** 추천!" },
+    { text: "캐슬링 후 킹 앞 폰 **함부로 밀지 마세요**!", bold: true },
+    { text: "상대가 캐슬링 안 했으면 중앙 열어서 공격!" },
+  ] },
+  { title: "좋은 교환 vs 나쁜 교환", icon: "\uD83D\uDD04", content: [
+    { text: "**좋은 교환**: 약한 말로 강한 말 잡기!", bold: true },
+    { text: "**나쁜 교환**: 강한 말로 약한 말 잡기" },
+    { text: "이기고 있으면 **교환 많이** / 지면 **교환 피하기!**" },
+    { text: "교환 전에 항상 **점수 계산**!" },
+  ] },
+  { title: "체스 공부법", icon: "\uD83D\uDCDA", content: [
+    { text: "**1. 매일 전술 퍼즐** - 하루 10문제!", bold: true },
+    { text: "**2. 자기 게임 복기** / **3. 프로 게임 감상**" },
+    { text: "**4. 엔드게임 연습** / **5. 오프닝 1~2개만 깊이!**", bold: true },
+    { text: "**꾸준히 하루 15분**이면 충분합니다!" },
+  ] },
+];
+
+var ADV = [
+  { title: "엔드게임 기초", icon: "\uD83C\uDFC1", content: [{ text: "말이 적은 후반전! **킹을 적극적으로 사용**!", bold: true }, { text: "폰을 끝까지 보내 **퀸으로 승격**이 주요 목표!" }, { text: "**패스드 폰**: 앞에 상대 폰 없음 = 매우 강함!", bold: true }, { text: "엔드게임 잘하면 지고 있던 게임도 역전 가능!" }] },
+  { title: "말의 활동성", icon: "\u26A1", content: [{ text: "갈 수 있는 칸 많을수록 = **강함**!", bold: true }, { text: "**나쁜 비숍**: 자기 폰에 막힌 비숍" }, { text: "**좋은 나이트**: 중앙 안전한 칸에 자리잡음" }, { text: "**룩은 열린 파일 + 7랭크**에서 최강!", bold: true }] },
+  { title: "폰 구조 이해", icon: "\uD83E\uDDF1", content: [{ text: "**연결 폰**: 서로 보호 = 강!", bold: true }, { text: "**고립 폰**: 옆에 아군 없음 = 약!" }, { text: "**이중 폰**: 같은 파일에 2개 = 약!", bold: true }, { text: "**패스드 폰**: 적 폰 없음 = 매우 강!" }] },
+  { title: "계획 세우기", icon: "\uD83D\uDDFA\uFE0F", content: [{ text: "체스는 **계획으로 두는 것**!", bold: true }, { text: "1. 약점 찾기 / 2. 목표 정하기" }, { text: "3. 말 재배치 / 4. 실행!", bold: true }, { text: "'목적 없는 수는 나쁜 수'!" }] },
+  { title: "템포와 주도권", icon: "\u23F1\uFE0F", content: [{ text: "**템포**: 한 턴의 가치!", bold: true }, { text: "발전하면서 위협 = **한 수 이득**!" }, { text: "불필요한 폰 이동 = **템포 손실**!", bold: true }] },
+  { title: "약점 공격법", icon: "\uD83C\uDFAF", content: [{ text: "**약한 칸**: 폰으로 못 지키는 칸!", bold: true }, { text: "**아웃포스트**: 적 폰 공격 불가 = 나이트 배치 최고!", bold: true }, { text: "약점 발견하면 **여러 말로 집중 공격**!" }] },
+  { title: "희생 전술", icon: "\uD83D\uDC8E", content: [{ text: "**희생**: 말을 내주고 더 큰 이득!", bold: true }, { text: "폰 희생 / 피스 희생 / **퀸 희생**!", bold: true }, { text: "정확한 계산 필요! 확실할 때만!" }] },
+  { title: "공격과 방어 균형", icon: "\u2694\uFE0F", content: [{ text: "**좋은 방어**: 막으면서 반격 기회!", bold: true }, { text: "**예방 수**: 상대 위협 미리 차단 = 고수의 기술!", bold: true }] },
+  { title: "시간 관리", icon: "\u23F0", content: [{ text: "**블리츠** 3~5분 / **래피드** 10~15분 / **클래식** 60분+", bold: true }, { text: "간단한 수에 오래 생각 X! 중요한 순간에 시간 아끼기!" }] },
+  { title: "프로처럼 생각하기", icon: "\uD83E\uDDE0", content: [{ text: "**매 수마다 확인:** 상대 의도 / 놓친 위협 / 더 좋은 수 / 상대 대응", bold: true }, { text: "**실수 줄이기** = 실력 향상 가장 빠른 길!" }] },
+];
+
+/* ═══ MARKDOWN RENDER ═══ */
+function renderMD(text) {
+  var parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map(function (p, i) {
+    if (p.startsWith("**") && p.endsWith("**")) {
+      return <strong key={i} style={{ color: "#2E2218", fontWeight: 800 }}>{p.slice(2, -2)}</strong>;
+    }
+    return <span key={i}>{p}</span>;
+  });
+}
+
+/* ═══ BUTTON ═══ */
+function Btn({ children, onClick, disabled, style, primary }) {
+  var baseStyle = {
+    padding: "10px 18px", borderRadius: 13, fontSize: 14, fontWeight: 700,
+    cursor: disabled ? "default" : "pointer", fontFamily: FNT, transition: "all 0.15s",
+    border: primary ? "none" : "2px solid #D4C4A8",
+    background: disabled ? "#E8DDCC" : primary ? "#3A2E20" : "white",
+    color: disabled ? "#B8A888" : primary ? "white" : "#3A2E20",
+  };
+  var merged = Object.assign({}, baseStyle, style || {});
+  return <button onClick={onClick} disabled={disabled} style={merged}>{children}</button>;
+}
+
+/* ═══ MAIN ═══ */
+function App() {
+  var [scr, setScr] = useState("menu");
+  var [lIdx, setLIdx] = useState(0);
+  var [sIdx, setSIdx] = useState(0);
+  var [aIdx, setAIdx] = useState(0);
+  var [tab, setTab] = useState("basic");
+  var [board, setBoard] = useState(function () { return initBoard(); });
+  var [sel, setSel] = useState(null);
+  var [legal, setLegal] = useState([]);
+  var [turn, setTurn] = useState("w");
+  var [status, setStatus] = useState("playing");
+  var [hist, setHist] = useState([]);
+  var [bH, setBH] = useState([]);
+  var [aiOn, setAiOn] = useState(false);
+  var [aiD, setAiD] = useState(2);
+  var [aiT, setAiT] = useState(false);
+  var [hints, setHints] = useState(5);
+  var [cHint, setCHint] = useState(null);
+  var [ep, setEp] = useState(null);
+  var [lMv, setLMv] = useState(null);
+  var [mood, setMood] = useState("neutral");
+  var [cW, setCW] = useState([]);
+  var [cB, setCB] = useState([]);
+  var [chkSq, setChkSq] = useState(null);
+  var [gLbl, setGLbl] = useState("");
+
+  function startG(isAi, diff, lbl) {
+    SFX.start();
+    setAiOn(isAi); setAiD(diff); setGLbl(lbl);
+    var nb = initBoard();
+    setBoard(nb); setSel(null); setLegal([]); setTurn("w");
+    setStatus("playing"); setHist([]); setBH([nb]);
+    setHints(5); setCHint(null); setEp(null); setLMv(null);
+    setMood("neutral"); setCW([]); setCB([]); setChkSq(null);
+    setScr("game");
+  }
+
+  function execMove(b, fr, fc, tr, tc, isAI) {
+    var nb = clB(b);
+    var pc = nb[fr][fc];
+    var cap = nb[tr][tc];
+    if (cap) {
+      if (cap.color === "w") setCW(function (p) { return p.concat([cap.type]); });
+      else setCB(function (p) { return p.concat([cap.type]); });
+      SFX.capture();
+    } else { SFX.move(); }
+
+    if (pc.type === "P" && tc !== fc && !cap) {
+      var epc = nb[fr][tc];
+      if (epc) {
+        if (epc.color === "w") setCW(function (p) { return p.concat(["P"]); });
+        else setCB(function (p) { return p.concat(["P"]); });
+      }
+      nb[fr][tc] = null;
+      SFX.capture();
+    }
+    nb[tr][tc] = pc; nb[fr][fc] = null;
+    var nep = null;
+    if (pc.type === "P" && Math.abs(tr - fr) === 2) nep = [(fr + tr) / 2, fc];
+    if (pc.type === "P" && (tr === 0 || tr === 7)) nb[tr][tc] = { type: "Q", color: pc.color };
+
+    setBoard(nb); setSel(null); setLegal([]);
+    setLMv({ f: [fr, fc], t: [tr, tc] }); setEp(nep);
+    setBH(function (p) { return p.concat([clB(nb)]); });
+    setHist(function (p) { return p.concat([{ f: [fr, fc], t: [tr, tc] }]); });
+    setCHint(null);
+
+    var nx = pc.color === "w" ? "b" : "w";
+    if (isCheck(nb, nx)) {
+      setChkSq(findKing(nb, nx)); SFX.check();
+      if (!hasLegal(nb, nx, nep)) {
+        setStatus(pc.color === "w" ? "w_win" : "b_win");
+        if (isAI) { SFX.defeat(); setMood("happy"); }
+        else if (pc.color === "w") { SFX.victory(); setMood("sad"); }
+        else SFX.victory();
+        return;
+      }
+    } else {
+      setChkSq(null);
+      if (!hasLegal(nb, nx, nep)) { setStatus("draw"); return; }
+    }
+    setTurn(nx);
+
+    if (aiOn && nx === "b" && !isAI) {
+      setAiT(true); setMood("thinking");
+      setTimeout(function () {
+        var mv = getAI(nb, nep, aiD);
+        if (mv) { setAiT(false); execMove(nb, mv.f[0], mv.f[1], mv.t[0], mv.t[1], true); }
+        else setAiT(false);
+      }, 500 + Math.random() * 500);
+    }
+  }
+
+  function cellClick(r, c) {
+    if (status !== "playing" || aiT) return;
+    if (aiOn && turn === "b") return;
+    if (sel) {
+      var isLeg = false;
+      for (var i = 0; i < legal.length; i++) {
+        if (legal[i][0] === r && legal[i][1] === c) { isLeg = true; break; }
+      }
+      if (isLeg) { execMove(board, sel[0], sel[1], r, c, false); return; }
+    }
+    var pc = board[r][c];
+    if (pc && pc.color === turn) {
+      setSel([r, c]); setLegal(legalMoves(board, r, c, ep)); SFX.click(); setCHint(null);
+    } else { setSel(null); setLegal([]); }
+  }
+
+  function undo() {
+    if (bH.length <= 1) return;
+    var steps = aiOn && bH.length > 2 ? 2 : 1;
+    var nh = bH.slice(0, -steps);
+    setBoard(clB(nh[nh.length - 1])); setBH(nh);
+    setHist(function (p) { return p.slice(0, -steps); }); setTurn("w");
+    setSel(null); setLegal([]); setStatus("playing"); setChkSq(null); setLMv(null); setCHint(null);
+  }
+
+  function useHintFn() {
+    if (hints <= 0 || status !== "playing" || aiT) return;
+    var h = getHint(board, turn, ep);
+    if (h) { setHints(function (n) { return n - 1; }); setCHint(h); SFX.hint(); }
+  }
+
+  /* ─── BOARD RENDER ─── */
+  function renderBoard() {
+    var cells = [];
+    for (var r = 0; r < 8; r++) {
+      for (var c = 0; c < 8; c++) {
+        var lt = (r + c) % 2 === 0;
+        var isSel = sel && sel[0] === r && sel[1] === c;
+        var isLeg = false;
+        for (var li = 0; li < legal.length; li++) { if (legal[li][0] === r && legal[li][1] === c) { isLeg = true; break; } }
+        var isLF = lMv && lMv.f[0] === r && lMv.f[1] === c;
+        var isLT = lMv && lMv.t[0] === r && lMv.t[1] === c;
+        var isCh = chkSq && chkSq[0] === r && chkSq[1] === c;
+        var isHF = cHint && cHint.f[0] === r && cHint.f[1] === c;
+        var isHT = cHint && cHint.t[0] === r && cHint.t[1] === c;
+        var pc = board[r][c];
+        var bg = lt ? "#F0D9B5" : "#B58863";
+        if (isLF || isLT) bg = lt ? "#E8DCA0" : "#BDB070";
+        if (isSel) bg = "#C8D89A";
+        if (isCh) bg = "#E87070";
+        if (isHF) bg = "#82B1FF";
+        if (isHT) bg = "#448AFF";
+
+        cells.push(
+          <div key={r + "-" + c} onClick={cellClick.bind(null, r, c)} style={{
+            width: "12.5%", paddingBottom: "12.5%", position: "relative",
+            backgroundColor: bg, cursor: "pointer", float: "left", transition: "background 0.1s",
+            borderRight: c < 7 ? "0.5px solid rgba(0,0,0,0.08)" : "none",
+            borderBottom: r < 7 ? "0.5px solid rgba(0,0,0,0.08)" : "none",
+          }}>
+            <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              {pc && (
+                <div style={{
+                  transform: isSel ? "scale(1.18) translateY(-3px)" : "scale(1)",
+                  transition: "transform 0.12s", zIndex: isSel ? 10 : 1,
+                  filter: isSel ? "drop-shadow(0 4px 8px rgba(0,0,0,0.4))" : "drop-shadow(0 2px 3px rgba(0,0,0,0.2))",
+                }}>
+                  <Piece3D type={pc.type} color={pc.color} size={38} />
+                </div>
+              )}
+              {isLeg && !pc && <div style={{ width: 12, height: 12, borderRadius: "50%", background: "rgba(90,140,70,0.55)", position: "absolute" }} />}
+              {isLeg && pc && <div style={{ position: "absolute", inset: 3, borderRadius: "50%", border: "3px solid rgba(200,50,50,0.55)" }} />}
+              {c === 0 && <span style={{ position: "absolute", top: 1, left: 2, fontSize: 9, color: lt ? "#B58863" : "#F0D9B5", fontWeight: 800, fontFamily: FNT }}>{8 - r}</span>}
+              {r === 7 && <span style={{ position: "absolute", bottom: 0, right: 2, fontSize: 9, color: lt ? "#B58863" : "#F0D9B5", fontWeight: 800, fontFamily: FNT }}>{COL[c]}</span>}
+            </div>
+          </div>
+        );
+      }
+    }
+    return cells;
+  }
+
+  var baseSty = { minHeight: "100vh", fontFamily: FNT, background: "linear-gradient(155deg,#F5EDD8 0%,#E8DCCA 50%,#DDD0BC 100%)", padding: 16 };
+
+  /* ═══ MENU ═══ */
+  if (scr === "menu") {
+    return (
+      <div style={Object.assign({}, baseSty, { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" })}>
+        <div style={{ marginBottom: 8 }}><BoyChar mood="happy" size={64} /></div>
+        <h1 style={{ fontSize: 28, fontWeight: 900, color: "#2E2218", margin: "0 0 2px", letterSpacing: -0.5 }}>어린이 체스 교실</h1>
+        <p style={{ color: "#8B7A62", fontSize: 13, marginBottom: 28 }}>체스의 세계로 모험을 떠나요!</p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%", maxWidth: 350 }}>
+          {[
+            { icon: "\uD83D\uDCD6", t: "체스 배우기", s: "역사, 말 설명, 규칙, 전략 30레슨!", act: function () { SFX.click(); setLIdx(0); setTab("basic"); setScr("learn"); } },
+            { icon: "\uD83C\uDF31", t: "초급 대국", s: "쉬운 AI와 천천히 연습", act: function () { startG(true, 1, "초급 대국"); } },
+            { icon: "\uD83C\uDF3F", t: "중급 대국", s: "중간 AI에 도전!", act: function () { startG(true, 2, "중급 대국"); } },
+            { icon: "\uD83C\uDF33", t: "고급 대국", s: "강한 AI와 진지한 대결!", act: function () { startG(true, 3, "고급 대국"); } },
+            { icon: "\uD83D\uDC6B", t: "2인 대국", s: "친구와 함께!", act: function () { startG(false, 0, "2인 대국"); } },
+          ].map(function (b, i) {
+            return (
+              <button key={i} onClick={b.act} style={{
+                display: "flex", alignItems: "center", gap: 12, padding: "14px 18px",
+                background: "white", border: "2px solid #E0D4BE", borderRadius: 14,
+                cursor: "pointer", textAlign: "left", fontFamily: FNT,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
+              }}>
+                <span style={{ fontSize: 28, flexShrink: 0 }}>{b.icon}</span>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: "#2E2218" }}>{b.t}</div>
+                  <div style={{ fontSize: 11, color: "#8B7A62", marginTop: 1 }}>{b.s}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ marginTop: 24, display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          {["K", "Q", "R", "B", "N", "P"].map(function (k) {
+            return (
+              <div key={k} style={{ textAlign: "center" }}>
+                <Piece3D type={k} color="w" size={32} />
+                <div style={{ fontSize: 9, color: "#8B7A62", marginTop: 1 }}>{PI[k].ko}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  /* ═══ LEARN ═══ */
+  if (scr === "learn") {
+    var tabs = [
+      { key: "basic", label: "기초", data: LEARN },
+      { key: "strat", label: "전략", data: STRAT },
+      { key: "adv", label: "고급", data: ADV },
+    ];
+    var at = tabs.find(function (t) { return t.key === tab; });
+    var idx = tab === "basic" ? lIdx : tab === "strat" ? sIdx : aIdx;
+    var setIdx = tab === "basic" ? setLIdx : tab === "strat" ? setSIdx : setAIdx;
+    var item = at.data[idx];
+
+    var pieceType = null;
+    if (item.icon === "P" || item.icon === "R" || item.icon === "B" || item.icon === "N" || item.icon === "Q" || item.icon === "K") {
+      pieceType = item.icon;
+    }
+
+    return (
+      <div style={baseSty}>
+        <div style={{ maxWidth: 520, margin: "0 auto" }}>
+          <Btn onClick={function () { SFX.click(); setScr("menu"); }}>{"<"} 메뉴</Btn>
+
+          <div style={{ display: "flex", gap: 5, marginTop: 14, marginBottom: 14, flexWrap: "wrap" }}>
+            {tabs.map(function (t) {
+              return (
+                <button key={t.key} onClick={function () { SFX.click(); setTab(t.key); }}
+                  style={{
+                    padding: "7px 13px", borderRadius: 10, fontSize: 13, fontWeight: 700,
+                    border: tab === t.key ? "2px solid #3A2E20" : "2px solid #D4C4A8",
+                    background: tab === t.key ? "#3A2E20" : "white",
+                    color: tab === t.key ? "white" : "#3A2E20",
+                    cursor: "pointer", fontFamily: FNT,
+                  }}>
+                  {t.label} ({t.data.length})
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", gap: 3, flexWrap: "wrap", marginBottom: 14 }}>
+            {at.data.map(function (_, i) {
+              return (
+                <button key={i} onClick={function () { SFX.click(); setIdx(i); }}
+                  style={{
+                    width: 30, height: 30, borderRadius: 8, fontSize: 11, fontWeight: 700,
+                    border: idx === i ? "2px solid #3A2E20" : "1px solid #D4C4A8",
+                    background: idx === i ? "#3A2E20" : "white",
+                    color: idx === i ? "white" : "#6B5E48",
+                    cursor: "pointer", fontFamily: FNT,
+                  }}>
+                  {i + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ background: "white", borderRadius: 18, padding: "22px 20px", boxShadow: "0 4px 20px rgba(0,0,0,0.06)", marginBottom: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
+              <span style={{ fontSize: 26 }}>{pieceType ? "" : item.icon}</span>
+              {pieceType && <Piece3D type={pieceType} color="w" size={36} />}
+              <div>
+                <div style={{ fontSize: 10, color: "#8B7A62", fontWeight: 700 }}>{at.label} - 레슨 {idx + 1}/{at.data.length}</div>
+                <h3 style={{ fontSize: 19, fontWeight: 900, color: "#2E2218", margin: 0 }}>{item.title}</h3>
+              </div>
+            </div>
+
+            {pieceType && (
+              <div style={{ display: "flex", justifyContent: "center", gap: 14, marginBottom: 14 }}>
+                <div style={{ textAlign: "center" }}><Piece3D type={pieceType} color="w" size={54} /><div style={{ fontSize: 9, color: "#8B7A62", marginTop: 2 }}>흰색</div></div>
+                <div style={{ textAlign: "center" }}><Piece3D type={pieceType} color="b" size={54} /><div style={{ fontSize: 9, color: "#8B7A62", marginTop: 2 }}>검은색</div></div>
+              </div>
+            )}
+
+            {item.board && <MiniBoard pieces={item.board.pieces} highlights={item.board.highlights} arrows={item.board.arrows} size={260} label={item.board.label} />}
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {item.content.map(function (ln, i) {
+                var bgColor = "#FAFAF7";
+                var borderLeft = "none";
+                if (ln.text.indexOf("\uD83D\uDCA1") === 0) { bgColor = "#FFF8E1"; borderLeft = "3px solid #FFB74D"; }
+                else if (ln.bold) { bgColor = "#F7F3EC"; borderLeft = "3px solid #A69070"; }
+                return (
+                  <div key={i} style={{ padding: "10px 13px", borderRadius: 11, fontSize: 13.5, lineHeight: 1.75, color: "#3A3020", background: bgColor, borderLeft: borderLeft }}>
+                    {renderMD(ln.text)}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 8 }}>
+            <Btn onClick={function () { SFX.click(); setIdx(Math.max(0, idx - 1)); }} disabled={idx === 0} style={{ flex: 1 }}>{"<"} 이전</Btn>
+            <Btn primary onClick={function () { SFX.click(); setIdx(Math.min(at.data.length - 1, idx + 1)); }} disabled={idx === at.data.length - 1} style={{ flex: 1 }}>다음 {">"}</Btn>
+          </div>
+
+          <div style={{ textAlign: "center", marginTop: 18 }}>
+            <button onClick={function () {
+              SFX.click();
+              var d = tab === "basic" ? 1 : tab === "strat" ? 2 : 3;
+              var l = tab === "basic" ? "초급 대국" : tab === "strat" ? "중급 대국" : "고급 대국";
+              startG(true, d, l);
+            }} style={{
+              padding: "11px 26px", borderRadius: 13, border: "none",
+              background: "linear-gradient(135deg,#6B8E4E,#8BB06A)", color: "white",
+              fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: FNT,
+              boxShadow: "0 3px 12px rgba(92,138,77,0.25)",
+            }}>
+              배운 내용으로 대국하기!
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ═══ GAME ═══ */
+  if (scr === "game") {
+    return (
+      <div style={Object.assign({}, baseSty, { display: "flex", flexDirection: "column", alignItems: "center" })}>
+        <div style={{ width: "100%", maxWidth: 400, display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+          <Btn onClick={function () { SFX.click(); setScr("menu"); }} style={{ padding: "5px 12px", fontSize: 12 }}>{"<"} 메뉴</Btn>
+          <div style={{ fontSize: 13, fontWeight: 800, color: "#2E2218" }}>{gLbl}</div>
+          <div style={{ fontSize: 11, color: "#8B7A62", fontWeight: 600 }}>{hist.length}수</div>
+        </div>
+
+        <div style={{ width: "100%", maxWidth: 400, display: "flex", alignItems: "center", gap: 8, marginBottom: 5, padding: "6px 10px", background: "rgba(58,46,32,0.07)", borderRadius: 11 }}>
+          <RobotChar mood={mood} size={36} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#2E2218" }}>
+              {aiOn ? "로봇 친구" : "검은색"}
+              {turn === "b" && status === "playing" && <span style={{ marginLeft: 5, fontSize: 10, color: "#8B7A62" }}>{aiT ? " 생각 중..." : " 차례"}</span>}
+            </div>
+            <div style={{ display: "flex", gap: 1, flexWrap: "wrap", marginTop: 1 }}>
+              {cB.map(function (tp, i) { return <span key={i} style={{ fontSize: 12, opacity: 0.6 }}>{PI[tp].sym}</span>; })}
+            </div>
+          </div>
+        </div>
+
+        {aiT && (
+          <div style={{ fontSize: 12, color: "#8B7A62", marginBottom: 3 }}>
+            AI 생각 중
+            <style>{".dot1,.dot2,.dot3{animation:bldot 1.4s infinite}.dot2{animation-delay:.2s}.dot3{animation-delay:.4s}@keyframes bldot{0%,20%{opacity:0}50%{opacity:1}80%,100%{opacity:0}}"}</style>
+            <span className="dot1">.</span><span className="dot2">.</span><span className="dot3">.</span>
+          </div>
+        )}
+
+        <div style={{ width: "100%", maxWidth: 400, borderRadius: 8, overflow: "hidden", boxShadow: "0 6px 28px rgba(0,0,0,0.15)", border: "3px solid #A09070" }}>
+          <div style={{ width: "100%", position: "relative" }}>
+            {renderBoard()}
+            <div style={{ clear: "both" }} />
+          </div>
+        </div>
+
+        <div style={{ width: "100%", maxWidth: 400, display: "flex", alignItems: "center", gap: 8, marginTop: 5, padding: "6px 10px", background: "rgba(255,255,255,0.55)", borderRadius: 11 }}>
+          <BoyChar mood={status === "w_win" ? "happy" : status === "b_win" ? "sad" : "neutral"} size={36} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "#2E2218" }}>
+              {aiOn ? "나" : "흰색"}
+              {turn === "w" && status === "playing" && <span style={{ marginLeft: 5, fontSize: 10, color: "#8B7A62" }}> 내 차례</span>}
+            </div>
+            <div style={{ display: "flex", gap: 1, flexWrap: "wrap", marginTop: 1 }}>
+              {cW.map(function (tp, i) { return <span key={i} style={{ fontSize: 12, opacity: 0.6 }}>{PI[tp].bs}</span>; })}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ width: "100%", maxWidth: 400, display: "flex", gap: 5, marginTop: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          <Btn onClick={undo} disabled={bH.length <= 1 || aiT} style={{ flex: "1 1 0", fontSize: 12 }}>되돌리기</Btn>
+          <Btn onClick={useHintFn} disabled={hints <= 0 || status !== "playing" || aiT}
+            style={{ flex: "1 1 0", fontSize: 12, background: hints > 0 ? "#FFF8E1" : undefined, border: hints > 0 ? "2px solid #FFE082" : undefined, color: hints > 0 ? "#F57F17" : undefined }}>
+            힌트 ({hints})
+          </Btn>
+          <Btn onClick={function () { startG(aiOn, aiD, gLbl); }} style={{ flex: "1 1 0", fontSize: 12 }}>새 게임</Btn>
+        </div>
+
+        {cHint && (
+          <div style={{ width: "100%", maxWidth: 400, marginTop: 8, padding: "10px 14px", background: "#E3F2FD", borderRadius: 12, border: "2px solid #90CAF9" }}>
+            <div style={{ fontSize: 13, fontWeight: 800, color: "#1565C0", marginBottom: 3 }}>
+              {PI[cHint.pc].ko}({PI[cHint.pc].en}): {COL[cHint.f[1]]}{8 - cHint.f[0]} {">"} {COL[cHint.t[1]]}{8 - cHint.t[0]}
+            </div>
+            <div style={{ fontSize: 12, color: "#1976D2", lineHeight: 1.5 }}>{cHint.rs}</div>
+          </div>
+        )}
+
+        {status !== "playing" && (
+          <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100 }}>
+            <div style={{ background: "white", borderRadius: 22, padding: "28px 24px", textAlign: "center", maxWidth: 320, width: "90%", boxShadow: "0 20px 60px rgba(0,0,0,0.3)", fontFamily: FNT }}>
+              {status === "draw" ? (
+                <div>
+                  <div style={{ fontSize: 40, marginBottom: 6 }}>{"🤝"}</div>
+                  <h3 style={{ fontSize: 20, fontWeight: 900, color: "#2E2218", margin: "0 0 4px" }}>무승부!</h3>
+                </div>
+              ) : (
+                <div>
+                  <div style={{ marginBottom: 6 }}>
+                    {status === "w_win" ? <BoyChar mood="happy" size={60} /> : <RobotChar mood="happy" size={60} />}
+                  </div>
+                  <h3 style={{ fontSize: 20, fontWeight: 900, color: "#2E2218", margin: "4px 0" }}>
+                    {status === "w_win" ? (aiOn ? "축하해요! 승리!" : "흰색 승리!") : (aiOn ? "아쉽지만 AI가 이겼어요" : "검은색 승리!")}
+                  </h3>
+                  <p style={{ color: "#8B7A62", fontSize: 12 }}>체크메이트! {hist.length}수</p>
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 7, marginTop: 16, justifyContent: "center" }}>
+                <Btn primary onClick={function () { startG(aiOn, aiD, gLbl); }}>다시 하기</Btn>
+                <Btn onClick={function () { SFX.click(); setScr("menu"); }}>메뉴로</Btn>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(App));
+</script>
+</body>
+</html>
